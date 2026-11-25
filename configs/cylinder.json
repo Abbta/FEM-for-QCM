@@ -1,0 +1,16 @@
+{
+  "case": "small-cylinder",
+  "radius_nm": 5.0,
+  "cylinder_height_nm": 10.0,
+  "box_width_nm": 30.0,
+  "box_height_nm": 30.0,
+  "mesh_spacing_nm": 10.0,
+  "cylinder_mesh_spacing_nm": 5.0,
+  "liquid_density_kg_m3": 1000.0,
+  "liquid_viscosity_mpas": 1.0,
+  "f0_hz": 5000000.0,
+  "overtone": 1,
+  "top_fourier_modes": 1,
+  "sample_points": 21,
+  "linear_solver": "umfpack"
+}
