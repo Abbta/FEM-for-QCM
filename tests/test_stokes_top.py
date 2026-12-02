@@ -46,7 +46,9 @@ def test_impedance_rejects_invalid_physical_inputs():
 
 
 def test_reference_fourier_mode_has_exact_longitudinal_normal_decay():
-    from fem_eqcm_d.solver import SimulationConfig, _solve_field
+    from fem_eqcm_d.config import SimulationConfig
+    from fem_eqcm_d.mesh import build_mesh
+    from fem_eqcm_d.solver import _solve_field
     from ngsolve import CoefficientFunction, exp, x
 
     config = SimulationConfig(
@@ -59,10 +61,12 @@ def test_reference_fourier_mode_has_exact_longitudinal_normal_decay():
     )
     wave_number = 2 * np.pi / (config.box_width_nm * 1e-9)
     s = np.sqrt(wave_number**2 + 1j * config.omega_rad_s * RHO / config.viscosity_pa_s)
-    scale = config.mesh_spacing_nm * 1e-9
+    mesh, scale = build_mesh(config, reference=True)
     phase = exp(1j * wave_number * scale * x)
     boundary_velocity = CoefficientFunction((phase, 1j * wave_number / s * phase, 0))
-    field = _solve_field(config, reference=True, prescribed_velocity=boundary_velocity)
+    field = _solve_field(
+        config, mesh=mesh, scale_m=scale, reference=True, prescribed_velocity=boundary_velocity
+    )
     point = field["mesh"](0.3, 1.0, 0.2)
     values = np.asarray(field["solution"].components[0](point))
     exact = np.exp(1j * wave_number * 0.3 * scale - s * scale)
