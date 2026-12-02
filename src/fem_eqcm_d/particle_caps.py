@@ -13,8 +13,8 @@ def read_particles(path):
     ):
         raise ValueError("Unsupported particle geometry schema or units")
     width, depth = map(float, geometry["box_xz_nm"])
-    if not math.isfinite(width) or width <= 0 or not math.isclose(width, depth):
-        raise ValueError("Particle geometry needs a positive square periodic domain")
+    if not all(math.isfinite(period) and period > 0 for period in (width, depth)):
+        raise ValueError("Particle geometry needs positive x and z periods")
     unique = {}
     for index, particle in enumerate(geometry["particles"]):
         identity = particle.get("particle_id", index)
@@ -38,7 +38,7 @@ def read_particles(path):
             or not math.isclose(height, particle["cap_height_nm"], rel_tol=1e-8)
         ):
             raise ValueError("Inconsistent cap footprint or height")
-        unique[identity] = (cx % width, cy, cz % width, radius, footprint)
+        unique[identity] = (cx % width, cy, cz % depth, radius, footprint)
     if not unique:
         raise ValueError("Particle geometry contains no particles")
     return geometry, tuple(unique.values())

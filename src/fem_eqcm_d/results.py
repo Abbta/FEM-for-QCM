@@ -12,18 +12,20 @@ def _sample_slice(record, *, plane):
     mesh = loaded["mesh"]
     velocity, pressure = loaded["solution"].components[:2]
     count = config.sample_points
-    horizontal = np.linspace(-config.box_width_nm / 2, config.box_width_nm / 2, count)
+    width_nm = config.box_width_nm
+    depth_nm = config.lateral_depth_nm
+    x_axis = np.linspace(-width_nm / 2, width_nm / 2, count)
+    z_axis = np.linspace(-depth_nm / 2, depth_nm / 2, count)
     vertical = np.linspace(0, config.box_height_nm, count)
-    first, second = (horizontal, vertical) if plane == "xy" else (horizontal, horizontal)
+    first, second = (x_axis, vertical) if plane == "xy" else (x_axis, z_axis)
     values = np.full((count, count, 3), np.nan + 1j * np.nan)
     pressure_values = np.full((count, count), np.nan + 1j * np.nan)
     fluid_mask = np.ones((count, count), dtype=bool)
     hemispheres = None
     if config.geometry == "hemisphere-array-qcm-3d":
         from .particle_caps import read_particles
-        geometry, particles = read_particles(config.geometry_file)
-        width_nm = config.box_width_nm
-        hemispheres = tuple((cx-width_nm/2, cy, cz-width_nm/2, radius)
+        _, particles = read_particles(config.geometry_file)
+        hemispheres = tuple((cx-width_nm/2, cy, cz-depth_nm/2, radius)
                             for cx, cy, cz, radius, _ in particles)
     for i, a_nm in enumerate(first):
         for j, b_nm in enumerate(second):
@@ -33,7 +35,7 @@ def _sample_slice(record, *, plane):
             if config.geometry == "hemisphere-array-qcm-3d":
                 for cx_nm, cy_nm, cz_nm, radius_nm in hemispheres:
                     dx_nm = (x_nm - cx_nm + width_nm / 2) % width_nm - width_nm / 2
-                    dz_nm = (z_nm - cz_nm + width_nm / 2) % width_nm - width_nm / 2
+                    dz_nm = (z_nm - cz_nm + depth_nm / 2) % depth_nm - depth_nm / 2
                     if y_nm >= 0 and dx_nm**2 + (y_nm-cy_nm)**2 + dz_nm**2 <= radius_nm**2:
                         fluid_mask[i, j] = False
                         break
@@ -65,8 +67,8 @@ def _sample_volume(record, grid_path, output):
         if axis.ndim != 1 or len(axis) < 2 or not np.isfinite(axis).all() or not np.all(np.diff(axis) > 0):
             raise ValueError("volume axes must be finite strictly increasing vectors")
     for axis, lower, upper in zip(coordinates,
-                                  (-config.box_width_nm/2, 0, -config.box_width_nm/2),
-                                  (config.box_width_nm/2, config.box_height_nm, config.box_width_nm/2)):
+                                  (-config.box_width_nm/2, 0, -config.lateral_depth_nm/2),
+                                  (config.box_width_nm/2, config.box_height_nm, config.lateral_depth_nm/2)):
         if axis[0] < lower or axis[-1] > upper:
             raise ValueError("volume-sampling coordinates lie outside the FEM domain")
     shape = tuple(len(axis) for axis in coordinates)
@@ -142,7 +144,7 @@ def export_solution(record, case_dir: Path, source_fingerprint: str, command: st
     load = record["load_impedance_pa_s_per_m"]
     shift = record["shift_over_n_hz"]
     scale_m = loaded["coordinate_scale_m"]
-    area_scaled = (config.box_width_nm * 1e-9 / scale_m) ** 2
+    area_scaled = config.qcm_area_m2 / scale_m**2
     reference_impedance = reference["resistance_scaled_pa_s"] / (scale_m * area_scaled)
     reference_exact = np.sqrt(
         1j * config.omega_rad_s * config.liquid_density_kg_m3 * config.viscosity_pa_s

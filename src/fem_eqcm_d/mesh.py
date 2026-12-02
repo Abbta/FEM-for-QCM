@@ -2,6 +2,7 @@
 from pathlib import Path
 import hashlib
 import json
+import math
 import os
 import sys
 
@@ -27,43 +28,48 @@ def _name_and_identify_periodic_faces(shape):
     return shape
 
 
-def build_mesh(config, *, reference=False):
+def _periodic_images(centre, footprint, period):
+    half = period / 2
+    first = math.floor((-half - footprint - centre) / period) + 1
+    last = math.ceil((half + footprint - centre) / period) - 1
+    return (centre + index * period for index in range(first, last + 1))
+
+
+def _build_liquid_shape(config, *, reference=False):
     config.validated()
-    scale_m = config.mesh_spacing_nm * 1e-9
     width = config.box_width_nm / config.mesh_spacing_nm
+    depth = config.lateral_depth_nm / config.mesh_spacing_nm
     height = config.box_height_nm / config.mesh_spacing_nm
     radius = config.radius_nm / config.mesh_spacing_nm
     cylinder_height = config.cylinder_height_nm / config.mesh_spacing_nm
-    half = width / 2
-    box = Box(Pnt(-half, 0, -half), Pnt(half, height, half))
+    lower = Pnt(-width / 2, 0, -depth / 2)
+    upper = Pnt(width / 2, height, depth / 2)
+    box = Box(lower, upper)
     box.faces.Min(Y).name = "qcm"
     if reference:
         liquid = box
     elif config.geometry == "hemisphere-array-qcm-3d":
         geometry, particles = read_particles(config.geometry_file)
-        width_nm = config.box_width_nm
-        if not np.isclose(geometry['box_xz_nm'][0], width_nm):
-            raise ValueError('Geometry width differs from FEM domain width')
-        clip = Box(Pnt(-half, 0, -half), Pnt(half, height, half))
+        if not np.allclose(
+            geometry["box_xz_nm"], [config.box_width_nm, config.lateral_depth_nm],
+            rtol=1e-9, atol=0,
+        ):
+            raise ValueError("Particle geometry x/z periods differ from the FEM domain")
+        clip = Box(lower, upper)
         solid = None
         for cx_nm, cy_nm, cz_nm, radius_nm, footprint_nm in particles:
-            cx = cx_nm / config.mesh_spacing_nm - half
-            cz = cz_nm / config.mesh_spacing_nm - half
+            cx = cx_nm / config.mesh_spacing_nm - width / 2
+            cz = cz_nm / config.mesh_spacing_nm - depth / 2
             r = radius_nm / config.mesh_spacing_nm
             footprint = footprint_nm / config.mesh_spacing_nm
             cy = cy_nm / config.mesh_spacing_nm
-            x_images = [cx]
-            z_images = [cz]
-            if cx - footprint < -half:
-                x_images.append(cx + width)
-            if cx + footprint > half:
-                x_images.append(cx - width)
-            if cz - footprint < -half:
-                z_images.append(cz + width)
-            if cz + footprint > half:
-                z_images.append(cz - width)
-            for x_image in x_images:
-                for z_image in z_images:
+            for x_image in _periodic_images(cx, footprint, width):
+                for z_image in _periodic_images(cz, footprint, depth):
+                    if math.hypot(
+                        max(abs(x_image) - width / 2, 0),
+                        max(abs(z_image) - depth / 2, 0),
+                    ) >= footprint:
+                        continue
                     hemisphere = Sphere(Pnt(x_image, cy, z_image), r) * clip
                     solid = hemisphere if solid is None else solid + hemisphere
         if solid is None:
@@ -82,6 +88,11 @@ def build_mesh(config, *, reference=False):
             liquid.faces["cylinder"].maxh = min(
                 1.0, config.cylinder_mesh_spacing_nm / config.mesh_spacing_nm
             )
+    return liquid
+
+
+def build_mesh(config, *, reference=False):
+    liquid = _build_liquid_shape(config, reference=reference)
     _name_and_identify_periodic_faces(liquid)
     if config.qcm_mesh_spacing_nm is not None:
         liquid.faces["qcm"].maxh = min(1.0, config.qcm_mesh_spacing_nm / config.mesh_spacing_nm)
@@ -89,7 +100,7 @@ def build_mesh(config, *, reference=False):
         maxh=1.0, grading=config.mesh_grading, curvaturesafety=config.mesh_curvature_safety,
     ))  # CRITICAL: generate the volume mesh.
     mesh.Curve(config.velocity_order)  # CRITICAL: retain curved geometry at the FEM order.
-    return mesh, scale_m
+    return mesh, config.mesh_spacing_nm * 1e-9
 
 
 
@@ -114,6 +125,7 @@ def generate_bundle(config, output_dir):
                     "cylinder_mesh_spacing_nm", "qcm_mesh_spacing_nm",
                     "mesh_grading", "mesh_curvature_safety")},
                 "meshes": {}}
+    manifest["geometry"]["box_depth_nm"] = config.lateral_depth_nm
     if config.geometry == "hemisphere-array-qcm-3d":
         manifest["particle_geometry_sha256"] = _digest(config.geometry_file)
     for role in ("loaded", "reference"):
@@ -147,6 +159,9 @@ def load_bundle(path, config):
     for key in GEOMETRY_KEYS:
         if manifest["geometry"][key] != getattr(config, key):
             raise ValueError(f"mesh geometry mismatch: {key}")
+    geometry = manifest["geometry"]
+    if geometry.get("box_depth_nm", geometry["box_width_nm"]) != config.lateral_depth_nm:
+        raise ValueError("mesh geometry mismatch: box_depth_nm")
     if config.geometry == "hemisphere-array-qcm-3d":
         if manifest.get("particle_geometry_sha256") != _digest(config.geometry_file):
             raise ValueError("mesh geometry-file checksum mismatch")
@@ -167,7 +182,13 @@ def load_bundle(path, config):
         required = {"qcm", "top", "xminus", "xplus", "zminus", "zplus"}
         if role == "loaded":
             required.add("cylinder")
-        if not required <= set(mesh.GetBoundaries()) or not mesh.ngmesh.GetIdentifications():
+        boundaries = set(mesh.GetBoundaries())
+        if role == "loaded" and config.geometry == "hemisphere-array-qcm-3d" and "qcm" not in boundaries:
+            # A fully covered plate has no exposed QCM face. Recheck the CAD only.
+            liquid = _build_liquid_shape(config.with_updates(mesh_spacing_nm=scale_m * 1e9))
+            if not any(face.name == "qcm" for face in liquid.faces):
+                required.remove("qcm")
+        if not required <= boundaries or not mesh.ngmesh.GetIdentifications():
             raise ValueError(f"missing boundaries or periodic identifications: {role}")
         meshes[role] = mesh
     return meshes, scale_m

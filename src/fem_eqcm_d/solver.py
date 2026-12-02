@@ -95,8 +95,9 @@ def _solve_field(
         gamma, chi = trials[3], tests[3]
         form += (gamma * v[1] + u[1] * chi) * ds("top")
         width_m = config.box_width_nm * 1e-9
+        depth_m = config.lateral_depth_nm * 1e-9
         for index, (mx, mz) in enumerate(modes):
-            qx, qz = 2 * np.pi * mx / width_m, 2 * np.pi * mz / width_m
+            qx, qz = 2 * np.pi * mx / width_m, 2 * np.pi * mz / depth_m
             phase = exp(1j * scale_m * (qx * x + qz * z))
             phase_inverse = exp(-1j * scale_m * (qx * x + qz * z))
             impedance = fourier_impedance_pa_s_per_m(
@@ -252,7 +253,7 @@ def _solve_field(
         "traction_relative_difference": abs(traction_resistance - resistance_scaled_pa_s)
         / max(abs(resistance_scaled_pa_s), np.finfo(float).tiny),
         "divergence_l2_scaled": divergence_l2,
-        "mean_top_normal_velocity_over_u0": top_flux / (config.box_width_nm * 1e-9 / scale_m) ** 2,
+        "mean_top_normal_velocity_over_u0": top_flux / (config.qcm_area_m2 / scale_m**2),
         "top_retained_nonzero_modes": len(modes),
         "top_mode_indices": np.asarray(modes, dtype=int).reshape((-1, 2)),
         "top_mode_velocity_coefficients": modal_coefficients,
@@ -265,7 +266,7 @@ def solve(config: SimulationConfig, *, mesh_bundle):
     loaded = _solve_field(config, mesh=meshes["loaded"], scale_m=scale_m)
     reference = _solve_field(config, mesh=meshes["reference"], scale_m=scale_m, reference=True)
     scale_m = loaded["coordinate_scale_m"]
-    area_scaled = (config.box_width_nm * 1e-9 / scale_m) ** 2
+    area_scaled = config.qcm_area_m2 / scale_m**2
     fluid_excess_impedance = (
         loaded["resistance_scaled_pa_s"] - reference["resistance_scaled_pa_s"]
     ) / (scale_m * area_scaled)

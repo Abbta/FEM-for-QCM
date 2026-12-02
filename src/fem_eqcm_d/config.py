@@ -39,13 +39,16 @@ class SimulationConfig:
     fgmres_max_iterations: int = 1000
     fgmres_restart: int = 40
     velocity_preconditioner: str = "bddc"
+    box_depth_nm: float | None = None
 
     def validated(self):
         values = asdict(self)
+        values["box_depth_nm"] = self.lateral_depth_nm
         positive = (
             "radius_nm",
             "cylinder_height_nm",
             "box_width_nm",
+            "box_depth_nm",
             "box_height_nm",
             "mesh_spacing_nm",
             "liquid_viscosity_mpas",
@@ -111,7 +114,9 @@ class SimulationConfig:
                 raise ValueError(f"{name} must be finite and positive")
         if self.geometry not in {"cylinder-qcm-3d", "hemisphere-array-qcm-3d"}:
             raise ValueError("unsupported CylinderQCM3D geometry")
-        if self.geometry == "cylinder-qcm-3d" and 2 * self.radius_nm >= self.box_width_nm:
+        if self.geometry == "cylinder-qcm-3d" and 2 * self.radius_nm >= min(
+            self.box_width_nm, self.lateral_depth_nm
+        ):
             raise ValueError("cylinder diameter must be smaller than the lateral period")
         if self.cylinder_height_nm >= self.box_height_nm:
             raise ValueError("obstacle top must lie below the FEM top boundary")
@@ -127,6 +132,14 @@ class SimulationConfig:
         if self.velocity_preconditioner not in {"bddc", "local"}:
             raise ValueError("velocity_preconditioner must be 'bddc' or 'local'")
         return self
+
+    @property
+    def lateral_depth_nm(self):
+        return self.box_width_nm if self.box_depth_nm is None else self.box_depth_nm
+
+    @property
+    def qcm_area_m2(self):
+        return (self.box_width_nm * 1e-9) * (self.lateral_depth_nm * 1e-9)
 
     @property
     def omega_rad_s(self):

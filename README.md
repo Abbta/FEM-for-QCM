@@ -39,6 +39,12 @@ Use a flat JSON object; omitted settings use defaults. Unknown keys are rejected
 
 Particle files use `periodic-hemisphere-array-v1` or `periodic-spherical-cap-array-v1`, with dimensions in nm. Particle positions and sizes define the periodic solid union.
 
+For a rectangular cell, set `box_width_nm` (x) and `box_depth_nm` (z) and match both
+values in the particle file's `box_xz_nm`. For a triangular lattice with pitch $p$,
+use $(L_x,L_z)=(p,\sqrt{3}p)$ and particle centres $(0,0,0)$ and $(L_x/2,0,L_z/2)$.
+Omitting the depth keeps the square cell. Existing square mesh bundles still load.
+Fully covered particle arrays can have no exposed QCM face in the loaded mesh.
+
 ### Numerical parameters
 
 | Parameter | Default | Meaning |
@@ -71,7 +77,8 @@ For cylinder volume sampling, add `--volume-grid grid.json` with increasing arra
 | --- | --- | --- |
 | `radius_nm` | `100` | Cylinder radius (nm) |
 | `cylinder_height_nm` | `1000` | Cylinder height and horizontal-slice height (nm); must be below box top |
-| `box_width_nm` | `2000` | Periodic width in both lateral directions (nm) |
+| `box_width_nm` | `2000` | Periodic width in x (nm) |
+| `box_depth_nm` | `null` | Periodic depth in z (nm). Null uses the x width. |
 | `box_height_nm` | `2000` | Domain height (nm) |
 | `liquid_viscosity_mpas` | `1` | Newtonian dynamic viscosity (mPa s) |
 | `liquid_density_kg_m3` | `1000` | Liquid density (kg/m?) |
